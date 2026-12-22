@@ -42,6 +42,8 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+    outputs:
+      changed: ${{ steps.notices.outputs.changed }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -54,6 +56,7 @@ jobs:
         with:
           node-version: 24
       - name: make notices
+        id: notices
         env:
           GH_TOKEN: ${{ github.token }}
           GOTOOLCHAIN: auto # an update may raise the Go release
@@ -61,11 +64,12 @@ jobs:
           # The script of main, also while a Dependabot branch is checked out.
           cp scripts/dependabot-copilot.sh "$RUNNER_TEMP/follow-up.sh"
           "$RUNNER_TEMP/follow-up.sh" notices "$RUNNER_TEMP/notices"
+          echo "changed=$([[ -n "$(ls -A "$RUNNER_TEMP/notices")" ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v7
+        if: steps.notices.outputs.changed == 'true'
         with:
           name: notices
           path: ${{ runner.temp }}/notices
-          if-no-files-found: ignore
           retention-days: 1
 
   follow-up:
@@ -93,13 +97,12 @@ jobs:
           CHECK_TOKEN: ${{ secrets.COPILOT_ASSIGN_TOKEN }}
         run: scripts/token-check.sh access COPILOT_ASSIGN_TOKEN "$GITHUB_REPOSITORY"
       - uses: actions/download-artifact@v8
-        id: download
-        continue-on-error: true # no artifact when every file is up to date
+        if: needs.notices.outputs.changed == 'true'
         with:
           name: notices
           path: ${{ runner.temp }}/notices
       - name: push notices
-        if: steps.download.outcome == 'success'
+        if: needs.notices.outputs.changed == 'true'
         run: scripts/dependabot-copilot.sh push-notices "$RUNNER_TEMP/notices"
       - name: merge or refresh
         run: scripts/dependabot-copilot.sh settle

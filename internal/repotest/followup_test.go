@@ -323,10 +323,11 @@ func TestSettleMerges(t *testing.T) {
 		b := r.pull("8", newer, "main", "go.mod", majorMod)
 		r.ci(a, "failure")
 		r.ci(b, "failure")
-		r.fixture("pulls", "["+pullJSON("5", bot, older, a, "main", "Bump")+","+pullJSON("8", bot, newer, b, "main", "Bump")+"]")
+		r.fixture("pulls", "["+pullJSON("5", bot, older, a, "main", "Bump")+","+pullJSON("8", bot, newer, b, "main", "Bump")+","+
+			pullJSON("6", "u", copilotFixes, a, older, "[WIP] Fix")+"]")
 		w := r.settle()
-		if !strings.Contains(w, "PATCH repos/o/r/pulls/5 state=closed") || strings.Contains(w, "pulls/8") {
-			t.Errorf("want only #5 closed:\n%s", w)
+		if !strings.Contains(w, "PATCH repos/o/r/pulls/5 state=closed") || !strings.Contains(w, "PATCH repos/o/r/pulls/6 state=closed") || strings.Contains(w, "pulls/8") {
+			t.Errorf("want only #5 and its fix #6 closed:\n%s", w)
 		}
 	})
 	t.Run("security fix needs its open issue", func(t *testing.T) {

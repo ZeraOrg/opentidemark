@@ -339,13 +339,18 @@ merge_pull() { # <repo> <pr> <sha>
 
 close_superseded() { # <repo> <pr> <branch>; the weekly update replaces the earlier one
 	[[ "$3" == "$weekly_branch"* ]] || return 1
-	local newer
+	local newer number base
 	newer="$(gh api "repos/$1/pulls?state=all&base=main&per_page=100" --jq \
 		"[.[] | select(.user.login == \"dependabot[bot]\" and .number > $2 and (.merged_at != null or .state == \"open\") and (.head.ref | startswith(\"$weekly_branch\"))) | .number] | max // empty")"
 	[[ -n "$newer" ]] || return 1
 	gh api -X POST "repos/$1/issues/$2/comments" -f body="Superseded by the newer weekly update #$newer." >/dev/null
 	gh api -X PATCH "repos/$1/pulls/$2" -f state=closed >/dev/null
 	echo "#$2: closed, superseded by #$newer"
+	while IFS=$'\t' read -r number _ _ _ _ base _; do # and the agent's pull requests into it
+		[[ "$base" == "$3" ]] || continue
+		gh api -X PATCH "repos/$1/pulls/$number" -f state=closed >/dev/null
+		echo "#$number: closed with #$2"
+	done <"$work/pulls"
 }
 
 settle_fix() { # <repo> <dependabot branch>: merges the finished, green agent fix into it; fails when there is none
