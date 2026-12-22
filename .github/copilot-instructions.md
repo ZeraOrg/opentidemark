@@ -8,8 +8,12 @@ before changing anything, and follow `CONTRIBUTING.md`.
 ## Dependabot tasks
 
 Issues labelled `dependabot-fix` ask you to make one Dependabot pull request mergeable. You work
-on the Dependabot branch and open a pull request into it. The maintainers apply the result to
-`main` themselves, so a green ci run on your branch is what counts.
+on the Dependabot branch and open a pull request into it. Once ci is green it is merged
+automatically. Changes to scripts, workflows, deployment files, licences or lint configuration,
+and deleted or skipped tests stop that and wait for a maintainer, so avoid them.
+
+- **A vulnerability that is not part of the update** (govulncheck, npm audit) also fails ci: fix it
+  in the same pull request as described under "Security tasks".
 
 - **Keep the versions Dependabot proposes.** Do not update anything else, and never downgrade a
   version that `main` already has. If one update cannot be made to work, revert only that
@@ -26,6 +30,21 @@ on the Dependabot branch and open a pull request into it. The maintainers apply 
   Every SPEC.md change bumps its version in the header and adds a row to the changelog (§21).
 - **Code that needs adapting** to a new version: make the smallest change that keeps behaviour,
   with tests, and describe it in the pull request.
+
+## Security tasks
+
+Issues labelled `security-fix` hold the findings of the security scan of `main`. Open one pull
+request into `main` that fixes all of them:
+
+- **Go standard library:** move to the newest patch release of the pinned Go minor version that
+  has the fix: `go.mod` `toolchain`, the Dockerfile `golang:` image, SPEC §5 and §17.2.
+- **Go modules:** `go get <module>@<fixed version>`, then `go mod tidy`. Never use `replace`.
+- **npm:** `npm audit fix` in `web/` for transitive packages; when a parent pins an older
+  version, raise the exact version under `overrides` in `web/package.json`.
+- Take the lowest fixed version that resolves every finding; the 7-day rule does not apply to
+  security fixes. Change nothing else.
+- Run `make notices`, bump the SPEC version with a changelog row, and never add an ignore list
+  entry. Leave `VERSION` and `CHANGELOG.md` alone.
 
 ## Rules for every change
 

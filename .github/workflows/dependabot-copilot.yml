@@ -1,18 +1,27 @@
 # SPDX-License-Identifier: Apache-2.0
 #
-# Dependabot follow-up (SPEC §17.4): every six hours, each open Dependabot pull request whose ci
-# failed, or whose update is not routine (a changed workflow, Dockerfile or Go release, or a
-# major version step), gets one issue (label dependabot-fix) that is assigned to the Copilot
-# coding agent; Copilot works on the Dependabot branch and opens a pull request into it. Issues
-# of closed Dependabot pull requests are closed. Runs only in the main public repository
-# ZeraOrg/opentidemark; elsewhere its job is skipped. Secret COPILOT_ASSIGN_TOKEN: a user token
-# that may assign Copilot (fine-grained: this repository with Issues, Pull requests, Contents and
-# Actions read and write), because the API does not accept installation tokens.
+# Dependency follow-up (SPEC §17.4): keeps Dependabot pull requests and security fixes moving
+# until they are merged, without manual work. After every pull-request ci run, and hourly:
+#   - notices: regenerates THIRD_PARTY_NOTICES.md on Dependabot branches. It runs dependency
+#     tooling, so it has no write credentials; the next job pushes the file.
+#   - follow-up (scripts/dependabot-copilot.sh): closes superseded updates, merges the finished
+#     green fixes of the Copilot coding agent into the Dependabot branch, brings failing branches
+#     up to date with main, merges green updates and green security fixes into main, and hands
+#     what still fails, conflicts or is not routine to Copilot through a dependabot-fix issue.
+# Changes to protected files (scripts, workflows, licences, signing keys, skipped tests, …) are
+# never merged without the label ready-to-apply of a maintainer. Runs only in the main public
+# repository ZeraOrg/opentidemark; elsewhere its jobs are skipped. Secret COPILOT_ASSIGN_TOKEN: a
+# user token that may assign Copilot, push and merge (fine-grained: this repository with Issues,
+# Pull requests, Contents, Actions and Workflows read and write), because the API does not accept
+# installation tokens and what GITHUB_TOKEN pushes or merges starts no workflows.
 name: dependabot-copilot
 
 on:
   schedule:
-    - cron: "23 */6 * * *"
+    - cron: "23 * * * *"
+  workflow_run: # runs the workflow and scripts of main, never those of the pull request
+    workflows: [ci]
+    types: [completed]
   workflow_dispatch:
 
 permissions:
@@ -23,23 +32,82 @@ concurrency:
   cancel-in-progress: false # never hand the same pull request off twice
 
 jobs:
-  hand-off:
-    name: hand failing Dependabot updates to Copilot
-    if: github.repository == 'ZeraOrg/opentidemark'
+  notices:
+    name: regenerate notices
+    if: >-
+      github.repository == 'ZeraOrg/opentidemark' &&
+      (github.event_name != 'workflow_run' || github.event.workflow_run.event == 'pull_request')
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 30
     permissions:
       contents: read
-      issues: write
       pull-requests: read
-      actions: read
-      checks: read
     steps:
       - uses: actions/checkout@v7
         with:
-          sparse-checkout: scripts
-      - name: hand off
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false # branches of dependency updates must not fill the cache of main
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - name: make notices
         env:
           GH_TOKEN: ${{ github.token }}
-          COPILOT_TOKEN: ${{ secrets.COPILOT_ASSIGN_TOKEN }}
+          GOTOOLCHAIN: auto # an update may raise the Go release
+        run: |
+          # The script of main, also while a Dependabot branch is checked out.
+          cp scripts/dependabot-copilot.sh "$RUNNER_TEMP/follow-up.sh"
+          "$RUNNER_TEMP/follow-up.sh" notices "$RUNNER_TEMP/notices"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: notices
+          path: ${{ runner.temp }}/notices
+          if-no-files-found: ignore
+          retention-days: 1
+
+  follow-up:
+    name: merge, refresh or hand off
+    needs: notices
+    if: ${{ !cancelled() && needs.notices.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+      actions: read
+      checks: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      COPILOT_TOKEN: ${{ secrets.COPILOT_ASSIGN_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0 # merge bases
+      - name: credential
+        env:
+          CHECK_TOKEN: ${{ secrets.COPILOT_ASSIGN_TOKEN }}
+        run: scripts/token-check.sh access COPILOT_ASSIGN_TOKEN "$GITHUB_REPOSITORY"
+      - uses: actions/download-artifact@v8
+        id: download
+        continue-on-error: true # no artifact when every file is up to date
+        with:
+          name: notices
+          path: ${{ runner.temp }}/notices
+      - name: push notices
+        if: steps.download.outcome == 'success'
+        run: scripts/dependabot-copilot.sh push-notices "$RUNNER_TEMP/notices"
+      - name: merge or refresh
+        run: scripts/dependabot-copilot.sh settle
+      - name: hand off
+        if: ${{ !cancelled() }}
         run: scripts/dependabot-copilot.sh hand-off
+      - name: token expiry
+        if: ${{ !cancelled() && github.event_name != 'workflow_run' }}
+        env:
+          CHECK_TOKEN: ${{ secrets.COPILOT_ASSIGN_TOKEN }}
+        run: scripts/token-check.sh expiry COPILOT_ASSIGN_TOKEN

@@ -8,7 +8,7 @@
 > well. Any change to behaviour, APIs, schema, configuration, layout, UI or tooling **must**
 > update this spec in the same commit. Version history is in §21.
 
-**Spec version:** 0.36.2 · **Last updated:** 2026-12-21
+**Spec version:** 0.37.0 · **Last updated:** 2026-12-22
 
 ---
 
@@ -277,7 +277,7 @@ Node **22 LTS** for builds. The built SPA is embedded in the Go binary via `go:e
 │   ├── install/               # INSTALL-{linux,windows,docker}.md: the INSTALL.md of each release archive (§17.6)
 │   └── tidemark.service       # systemd unit
 ├── Dockerfile                 # multi-stage: node build → go build → distroless nonroot
-├── scripts/                   # with-clickhouse.sh, with-clickhouse-cluster.sh (integration tests, §18), notices.tpl + licence-exceptions.{sh,txt} (§19.1), ci-annotate.sh, release-notes.sh (§17.6), dependabot-copilot.sh (§17.4)
+├── scripts/                   # with-clickhouse.sh, with-clickhouse-cluster.sh (integration tests, §18), notices.tpl + licence-exceptions.{sh,txt} (§19.1), ci-annotate.sh, release-notes.sh (§17.6), dependabot-copilot.sh, update-age.mjs, token-check.sh (§17.4)
 ├── examples/                  # (not in the tree yet, §20) client configs: serilog, nlog, python, node, go, java, filebeat, fluent-bit, vector, logstash, otel-collector
 ├── docs/                      # user docs, derived from this spec (§18), published as the documentation site (§17.4):
 │   ├── index.md               #   landing page of the documentation site (template home.html): what OpenTidemark is, capabilities with screenshots, trust points, getting started, links into the docs
@@ -2385,7 +2385,7 @@ migrations and admin services.
   tooling only, pinned `v2.6.0`) checks `go.mod` and `web/package-lock.json` against OSV, which
   includes the OpenSSF malicious-packages feed (`MAL-` advisories) besides known vulnerabilities
   (Go findings are filtered by call analysis). Any finding fails it. It runs in the local gate
-  (`vuln`), weekly and on dependency changes (`security.yml`), and as job `supply-chain` of
+  (`vuln`), daily and on dependency changes (`security.yml`), and as job `supply-chain` of
   `release.yml`, which every publishing job depends on, so no release is published with a known
   vulnerable or malicious dependency (`TestSupplyChainScanPinned` keeps the four pins equal).
 - CI runs `govulncheck`, `gosec` (via golangci-lint), `npm audit --audit-level=high`,
@@ -2929,15 +2929,20 @@ Normative details:
     and the Playwright report are uploaded as artifact `playwright` (14 days);
   - job `release` (needs the four jobs above; only for a push to `main` of the main public
     repository) calls `release.yml` (§17.6).
-- `security.yml` (weekly schedule, `workflow_dispatch`, and pushes to main touching `go.mod`,
+- `security.yml` (daily schedule, `workflow_dispatch`, and pushes to main touching `go.mod`,
   `go.sum`, `web/package.json`, `web/package-lock.json`, `Dockerfile` or the workflow; not on
   pull requests; concurrency `security-<ref>`): govulncheck, OSV-Scanner (§15.9), `npm audit --audit-level=high`, and a
-  Trivy scan (HIGH/CRITICAL, fixed only) of the image built from the Dockerfile.
+  Trivy scan (HIGH/CRITICAL, fixed only) of the image built from the Dockerfile. On `main` of the
+  main public repository, job `follow-up` opens one issue with the findings (label
+  `security-fix`, at most one open) assigned to the Copilot coding agent when a scan failed
+  (`scripts/dependabot-copilot.sh security-issue`), and closes it after a clean scan
+  (`security-clear`); the agent's pull request into `main` is merged by the dependency follow-up
+  below.
   `.github/dependabot.yml`: gomod, npm (`/web`), GitHub Actions, Docker, **weekly on Monday**,
   all four in **one** pull request (multi-ecosystem group `dependencies`, `patterns: ["*"]`), so
   a week of dependency updates costs a single CI run. Every ecosystem has `cooldown:
   default-days: 7`, so Dependabot only proposes versions that satisfy the 7-day rule of §15.9
-  (transitive npm versions in the lockfile are checked again when the update is applied). The npm entry ignores `typescript >= 6.1.0` while typescript-eslint
+  (transitive npm versions in the lockfile are checked again before the update is merged). The npm entry ignores `typescript >= 6.1.0` while typescript-eslint
   supports only TypeScript < 6.1 (the update would fail on the peer dependency every week);
   remove the rule when typescript-eslint supports TypeScript 7. It also ignores `msw >= 3.0.0`
   (Vitest's mocker needs msw 2; remove the rule when Vitest supports msw 3) and major updates of
@@ -2947,37 +2952,60 @@ Normative details:
   `@eslint/config-array` and typescript-eslint, which still require `^10`): GHSA-g3hv-75wg-m249
   is fixed in 11.x, and §15.9 fixes vulnerabilities by upgrading. Remove the override when
   those packages require minimatch 11.
-- **Dependabot follow-up** (`.github/workflows/dependabot-copilot.yml`; schedule every six hours
-  and `workflow_dispatch`; concurrency `dependabot-copilot` without cancelling; job `hand-off`
-  with the guard of the other workflows but without the `workflow_dispatch` exception, so it
-  runs only in `ZeraOrg/opentidemark`; `timeout-minutes: 10`; permissions `contents: read`,
-  `issues: write`, `pull-requests`, `actions` and `checks: read`) runs
-  `scripts/dependabot-copilot.sh hand-off`: for every open Dependabot pull request into `main`
-  whose newest pull-request ci run has completed (cancelled runs wait) and failed, or whose
-  update is **not routine**, it opens one issue titled `Fix Dependabot update #<n>` (label
-  `dependabot-fix`, created when missing) with the failed jobs and their annotations (at most 15
-  per job, 1500 characters each) and the reasons, and assigns it to the Copilot coding agent
-  (`copilot-swe-agent[bot]`, `agent_assignment` with the Dependabot branch as `base_branch`), so
-  Copilot opens a pull request into the Dependabot branch. Each pull request is handed off once
-  (an issue with its title in any state counts); open `dependabot-fix` issues whose pull request
-  is closed are closed with a comment. The assignment needs the secret `COPILOT_ASSIGN_TOKEN`, a
-  user token (fine-grained: the repository with Issues, Pull requests, Contents and Actions read
-  and write), because the API rejects installation tokens; without it, or when the assignment
-  returns no assignee, the run fails with an error. `scripts/dependabot-copilot.sh follow-up`
-  reads a unified diff and prints the reasons an update is not routine, nothing when it is:
-  routine updates change only `go.mod` require lines, `go.sum`, `web/package.json`,
-  `web/package-lock.json` and `THIRD_PARTY_NOTICES.md`, with no `go`/`toolchain` directive change
-  and no major step (the first version number, or the second for `0.x`) of a `go.mod` requirement
-  or a `web/package.json` dependency. Green routine updates are applied by the maintainers as
-  proposed; everything else needs a fix or a reviewed change. `.github/workflows/copilot-setup-steps.yml`
-  (`workflow_dispatch` only; job `copilot-setup-steps`, `ubuntu-24.04`, `timeout-minutes: 30`,
-  `contents: read`) prepares the agent's environment: checkout, setup-go (`go-version-file`),
-  setup-node (Node 24, npm cache), `go mod download`, golangci-lint and govulncheck at the
-  versions of `ci.yml`, `npm ci` in `web/`. `.github/copilot-instructions.md` tells the agent how
-  to fix Dependabot updates (keep the proposed versions, the 7-day rule for re-resolved
-  lockfiles, `make notices` for a stale `THIRD_PARTY_NOTICES.md`, no licence exceptions, the
-  versions this spec pins, a spec version and changelog row per spec change) and the rules for
-  every change (`make check`, no weakened tests or checks, SPDX headers, code standards).
+- **Dependency follow-up** (`.github/workflows/dependabot-copilot.yml`): takes Dependabot pull
+  requests and security fixes to `main` without manual work. Triggers: `workflow_run` of a
+  completed pull-request `ci`, hourly schedule, `workflow_dispatch`; concurrency
+  `dependabot-copilot` without cancelling; runs only in `ZeraOrg/opentidemark`, also when started
+  by hand. Its scripts always come from `main`.
+  - Job `notices` (30 min; read-only, no persisted credentials, because it runs dependency
+    tooling) runs `make notices` on every open Dependabot branch and uploads each changed
+    `THIRD_PARTY_NOTICES.md` as an artifact.
+  - Job `follow-up` (15 min; `issues` and `pull-requests: write`, `contents`, `actions` and
+    `checks: read`) checks the secret `COPILOT_ASSIGN_TOKEN` (below), commits those files through
+    the API when the branch has not moved, then runs `scripts/dependabot-copilot.sh settle` and
+    `hand-off`, and finally checks the token's expiry.
+  - `settle` handles every open pull request into `main` from a branch of the repository. A
+    Dependabot one, first match wins: a weekly update (`dependabot/dependencies-…`) with a newer
+    open or merged one is closed; a finished (title without `[WIP]`) agent pull request into its
+    branch (`copilot/…`) whose ci is green is merged into that branch; a failed one that is
+    behind `main` gets `main` merged into it; a green one is merged when it is **routine**, or a
+    fix was merged into it, or it has the label `ready-to-apply`. Weekly updates also wait until
+    every changed Go module and npm package version (transitive ones included) is public for 7
+    days (`scripts/update-age.mjs`, §15.9); security updates do not. A finished green `copilot/…`
+    pull request into `main` is merged when its description names an open `security-fix` issue,
+    and gets that label. Nothing else is touched.
+  - **Guard:** nothing is merged automatically, by either way, when the change against `main`
+    touches `.github/` (except the version, `vN…` or a full commit hash, of a `uses:` line),
+    `scripts/`, `deploy/`, build, lint or test configuration, licence files, `SECURITY.md`,
+    `VERSION`, `internal/update/keys.go`, anything but versions in `web/package.json`, anything
+    but `FROM` lines in the Dockerfile, a `replace` or `exclude` in `go.mod`, or deletes or skips
+    a test. It waits, with a warning, for a maintainer's label `ready-to-apply`. A change that
+    cannot be checked is not merged.
+  - `hand-off` opens one issue per open Dependabot pull request whose ci failed, that conflicts
+    with `main`, or whose update is not routine, titled `Fix Dependabot update #<n>` (label
+    `dependabot-fix`) with the failed jobs, their annotations (at most 15 per job, 1500 characters
+    each) and the reasons, and assigns it to the Copilot coding agent
+    (`copilot-swe-agent[bot]`, `agent_assignment` with the Dependabot branch as `base_branch`).
+    Each pull request is handed off once; issues of closed pull requests are closed.
+  - **Routine** (`follow-up`, reads a unified diff and prints the reasons against): only `go.mod`
+    require lines, `go.sum`, `web/package.json`, `web/package-lock.json` and
+    `THIRD_PARTY_NOTICES.md` change, with no `go`/`toolchain` directive change and no major step
+    (the first version number; for `0.x` the second, except for `golang.org/x` modules, which
+    release minor versions routinely) of a requirement or web dependency.
+  - `COPILOT_ASSIGN_TOKEN` is a user token (fine-grained: the repository with Issues, Pull
+    requests, Contents, Actions and Workflows read and write), because the API rejects
+    installation tokens for Copilot and what `GITHUB_TOKEN` pushes or merges starts no workflow.
+    `scripts/token-check.sh access <name> <repo>` fails by name when a token is missing, expired
+    or may not write; `expiry <name>` warns 21 days and fails 7 days before it expires.
+  - `.github/workflows/copilot-setup-steps.yml` (`workflow_dispatch` only; job
+    `copilot-setup-steps`, `ubuntu-24.04`, `timeout-minutes: 30`, `contents: read`) prepares the
+    agent's environment: checkout, setup-go (`go-version-file`), setup-node (Node 24, npm cache),
+    `go mod download`, golangci-lint and govulncheck at the versions of `ci.yml`, `npm ci` in
+    `web/`. `.github/copilot-instructions.md` tells the agent how to fix Dependabot updates and
+    security findings (keep the proposed versions, the 7-day rule for re-resolved lockfiles,
+    `make notices`, no licence exceptions, the versions this spec pins, a spec version and
+    changelog row per spec change) and the rules for every change (`make check`, no weakened
+    tests or checks, SPDX headers, code standards).
 - **Documentation site** (`mkdocs.yml`, `docs-site/`, `.github/workflows/docs.yml`): MkDocs
   `1.6.1` (BSD-2-Clause) with Material for MkDocs `9.7.7` (MIT), every transitive dependency
   pinned with hashes in `docs-site/requirements.txt` (generated from `docs-site/requirements.in`
@@ -3721,6 +3749,7 @@ items of M0–M3b:
 
 | Version | Date | Change |
 |---|---|---|
+| 0.37.0 | 2026-12-22 | Dependency and security follow-up without manual work (§6.1, §15.9, §17.4): `dependabot-copilot.yml` also runs after every pull-request ci run and hourly, regenerates `THIRD_PARTY_NOTICES.md` on Dependabot branches, merges finished green agent fixes, brings failing branches up to date with `main`, closes superseded weekly updates and merges green updates and security fixes into `main`; a guard keeps protected files, deleted or skipped tests and non-version changes waiting for the label `ready-to-apply`. `golang.org/x` 0.x minor updates are routine. `security.yml` runs daily and hands findings on `main` to the Copilot coding agent (label `security-fix`). New `scripts/token-check.sh` and `scripts/update-age.mjs`; `COPILOT_ASSIGN_TOKEN` also needs Workflows read and write. The release signature check no longer pipes into `grep -q`, which could fail at random. Tests: `TestFollowUpRoutine`, `TestFollowUpGuard`, `TestSettleMerges`, `TestHandOffAssignsCopilot`. |
 | 0.36.2 | 2026-12-21 | Go toolchain go1.27.5 (Dockerfile `golang:1.27.5-bookworm`, §5, §17.2) fixes stdlib advisories reported by govulncheck; the development-only `minimatch` override is updated to 11.0.13 (§17.4) to fix npm audit advisories. |
 | 0.36.1 | 2026-12-01 | Go toolchain go1.27.4 (Dockerfile `golang:1.27.4-bookworm`, §5, §17.2) for the `net/http` advisory GO-2026-6859 reported by govulncheck; applied before the 7-day rule (§15.9) because it fixes a vulnerability and the fix is only available by upgrading. |
 | 0.36.0 | 2026-11-03 | Deviation alerting and `stddev` (§2, §10.3, §10.5, §11.4, §14.1, §14.3, §16.6, §18): TQL `stddev(f)`, the sample standard deviation (`if(count(x) > 1, stddevSamp(x), NULL)`), a numeric aggregate offered by completion, the editor and the panel builder. Alert rules may use a **deviation** condition `{type: "deviation", direction, sigma, baseline, minDelta}` instead of `{op, threshold}`: the value is compared with the mean and sample standard deviation of the same query in `window` buckets over `baseline` before the current window (UTC grid; window divides 24 h; 5–1,000 windows, ≤ 30 d; ≥ 5 values; count-like aggregates read empty buckets and silent groups as 0), fires when it is more than `sigma`·σ and at least `minDelta` away in the direction, caches the baseline per window, persists `baseline {mean, stdDev, samples, z?}` per group, returns it from `GET /alerts` and `/test`, and notifies with the crossed bound and the baseline (webhook `baseline`). The rule editor offers Threshold or Deviation (σ). Non-goals clarified: statistics, not machine learning. Alert rules on charts (§11.4, §13.1, §14.4, §16.6): `POST /alerts/overlays` returns the rules matching a chart query (canonical text without span), those a panel names in the new option `alertRules` (≤ 5), or the editor's draft, with the rolling band of deviation rules per window and group; explorer charts, dashboard panels and the rule preview draw threshold lines, tinted bands with dashed bounds and a dotted mean, and shade buckets that break them. Integration test `TestIntegrationDeviationAlert` (incl. the band). |

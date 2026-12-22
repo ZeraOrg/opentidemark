@@ -11,6 +11,18 @@ Release archives, checksums and container images are on the
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-22
+
+### Changed
+
+- Updated third-party dependencies to their newest compatible releases (#16, #29, #37, #41).
+  Licences and versions are listed in `THIRD_PARTY_NOTICES.md`.
+
+### Security
+
+- Built with Go 1.27.5 and `golang.org/x/net` 0.64.0, which fix vulnerabilities in the HTTP
+  libraries (#43).
+
 ## [0.6.0] - 2026-11-03
 
 ### Added

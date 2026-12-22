@@ -269,7 +269,8 @@ jobs:
           minisign -S -s "$key" -m dist/checksums.txt -x dist/checksums.txt.minisig \
             -t "opentidemark v${VERSION} checksums.txt" < /dev/null
           for pub in $trusted; do
-            if minisign -V -m dist/checksums.txt -P "$pub" | grep -Fxq "Trusted comment: opentidemark v${VERSION} checksums.txt"; then
+            # No pipe into "grep -q": it ends early, which pipefail can turn into a failure.
+            if grep -Fxq "Trusted comment: opentidemark v${VERSION} checksums.txt" <<< "$(minisign -V -m dist/checksums.txt -P "$pub")"; then
               exit 0
             fi
           done
