@@ -8,7 +8,7 @@
 > well. Any change to behaviour, APIs, schema, configuration, layout, UI or tooling **must**
 > update this spec in the same commit. Version history is in §21.
 
-**Spec version:** 0.37.1 · **Last updated:** 2026-12-22
+**Spec version:** 0.37.2 · **Last updated:** 2026-12-28
 
 ---
 
@@ -189,7 +189,7 @@ Versions are minimums; lockfiles (`go.sum`, `web/package-lock.json`) pin exact v
 | Data fetching | TanStack Query 5 |
 | Charts | uPlot (time series/histogram) |
 | Query editor | CodeMirror 6 with a TQL language mode + autocomplete |
-| Grid layout (dashboards) | `react-grid-layout` |
+| Grid layout (dashboards) | `react-grid-layout` 3 |
 | Styling | CSS Modules + CSS custom properties (design tokens, §16.2). No CSS-in-JS. |
 | Tests | Vitest + Testing Library; Playwright for e2e |
 | Lint/format | ESLint (typescript-eslint strict), Prettier |
@@ -3749,6 +3749,7 @@ items of M0–M3b:
 
 | Version | Date | Change |
 |---|---|---|
+| 0.37.2 | 2026-12-28 | Dashboard grid dependency updated to `react-grid-layout` 3 (§5). |
 | 0.37.1 | 2026-12-22 | Dependency follow-up (§17.4): closing a superseded weekly update also closes the agent's pull requests into it; the notices artifact is only up- and downloaded when a file changed. |
 | 0.37.0 | 2026-12-22 | Dependency and security follow-up without manual work (§6.1, §15.9, §17.4): `dependabot-copilot.yml` also runs after every pull-request ci run and hourly, regenerates `THIRD_PARTY_NOTICES.md` on Dependabot branches, merges finished green agent fixes, brings failing branches up to date with `main`, closes superseded weekly updates and merges green updates and security fixes into `main`; a guard keeps protected files, deleted or skipped tests and non-version changes waiting for the label `ready-to-apply`. `golang.org/x` 0.x minor updates are routine. `security.yml` runs daily and hands findings on `main` to the Copilot coding agent (label `security-fix`). New `scripts/token-check.sh` and `scripts/update-age.mjs`; `COPILOT_ASSIGN_TOKEN` also needs Workflows read and write. The release signature check no longer pipes into `grep -q`, which could fail at random. Tests: `TestFollowUpRoutine`, `TestFollowUpGuard`, `TestSettleMerges`, `TestHandOffAssignsCopilot`. |
 | 0.36.2 | 2026-12-21 | Go toolchain go1.27.5 (Dockerfile `golang:1.27.5-bookworm`, §5, §17.2) fixes stdlib advisories reported by govulncheck; the development-only `minimatch` override is updated to 11.0.13 (§17.4) to fix npm audit advisories. |
