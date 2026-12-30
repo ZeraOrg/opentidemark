@@ -8,7 +8,7 @@
 > well. Any change to behaviour, APIs, schema, configuration, layout, UI or tooling **must**
 > update this spec in the same commit. Version history is in §21.
 
-**Spec version:** 0.37.2 · **Last updated:** 2026-12-28
+**Spec version:** 0.37.3 · **Last updated:** 2026-12-30
 
 ---
 
@@ -2948,7 +2948,7 @@ Normative details:
   (Vitest's mocker needs msw 2; remove the rule when Vitest supports msw 3) and major updates of
   `@types/node`, and the Docker entry ignores major updates of the `node` image, so both stay on
   the Node LTS line of the build (Node 24) until it is moved deliberately.
-  `web/package.json` `overrides` pins `minimatch` `11.0.13` (development only, through ESLint,
+  `web/package.json` `overrides` pins `minimatch` `11.0.25` (development only, through ESLint,
   `@eslint/config-array` and typescript-eslint, which still require `^10`): GHSA-g3hv-75wg-m249
   is fixed in 11.x, and §15.9 fixes vulnerabilities by upgrading. Remove the override when
   those packages require minimatch 11.
@@ -3749,6 +3749,7 @@ items of M0–M3b:
 
 | Version | Date | Change |
 |---|---|---|
+| 0.37.3 | 2026-12-30 | Update the development-only `minimatch` override to 11.0.25 (§17.4) to fix GHSA-p9q2-3w37-w9wr. |
 | 0.37.2 | 2026-12-28 | Dashboard grid dependency updated to `react-grid-layout` 3 (§5). |
 | 0.37.1 | 2026-12-22 | Dependency follow-up (§17.4): closing a superseded weekly update also closes the agent's pull requests into it; the notices artifact is only up- and downloaded when a file changed. |
 | 0.37.0 | 2026-12-22 | Dependency and security follow-up without manual work (§6.1, §15.9, §17.4): `dependabot-copilot.yml` also runs after every pull-request ci run and hourly, regenerates `THIRD_PARTY_NOTICES.md` on Dependabot branches, merges finished green agent fixes, brings failing branches up to date with `main`, closes superseded weekly updates and merges green updates and security fixes into `main`; a guard keeps protected files, deleted or skipped tests and non-version changes waiting for the label `ready-to-apply`. `golang.org/x` 0.x minor updates are routine. `security.yml` runs daily and hands findings on `main` to the Copilot coding agent (label `security-fix`). New `scripts/token-check.sh` and `scripts/update-age.mjs`; `COPILOT_ASSIGN_TOKEN` also needs Workflows read and write. The release signature check no longer pipes into `grep -q`, which could fail at random. Tests: `TestFollowUpRoutine`, `TestFollowUpGuard`, `TestSettleMerges`, `TestHandOffAssignsCopilot`. |
